@@ -24,7 +24,7 @@ Technical reference for people who build, package, debug or extend Thumbwright. 
 
 ## Formats
 
-Formats: 315 of the 363 formats in the spec matrix have a thumbnail route (`twctl formats --json`, entries with `thumbnail: true`; the 48 others and the verification state are tracked in [`ARCHITECTURE.md`](ARCHITECTURE.md), "Format coverage"). They cover camera RAW, JPEG XL, JPEG 2000, HEIC/HEIF (built-in decoder, OS codecs as fallback), AVIF/AVCI (OS codecs), video frames (Media Foundation, offset set by `VideoFramePercent`), PDF, legacy Office and OLE previews, ebooks, archives, Android packages, design and CAD previews, meshes, and the scientific and legacy bitmap long tail. Types without a route are never registered, so Windows' own handlers stay in charge. Measurements of the thumbnail path and the decisions behind pre-spawned workers: [`performance.md`](performance.md).
+Formats: 315 of the 363 formats in the spec matrix have a thumbnail route (`twctl formats --json`, entries with `thumbnail: true`; the 48 others and the verification state are tracked in [`ARCHITECTURE.md`](ARCHITECTURE.md), "Format coverage"). They cover camera RAW, JPEG XL, JPEG 2000, HEIC/HEIF (OS codecs, built-in decoder as fallback), AVIF/AVCI (OS codecs), video frames (Media Foundation, offset set by `VideoFramePercent`), PDF, legacy Office and OLE previews, ebooks, archives, Android packages, design and CAD previews, meshes, and the scientific and legacy bitmap long tail. Types without a route are never registered, so Windows' own handlers stay in charge. Measurements of the thumbnail path and the decisions behind pre-spawned workers: [`performance.md`](performance.md).
 
 ## Documentation map
 
@@ -34,7 +34,7 @@ Requirements: [`FUNCTIONAL_SPEC.md`](../FUNCTIONAL_SPEC.md). Architecture and in
 
 - Windows 10 version 2004 (build 19041) or later, or Windows 11, x64. The sparse MSIX that carries the Windows 11 menu declares 10.0.19041.0 as its minimum.
 - Tested on Windows 11 build 26340 only. Windows 10 behaviour (classic menu only, no modern menu) has not been exercised.
-- HEIC and HEIF thumbnails are decoded by `open-heic` (pure Rust, HEVC), so they need no Store codec; the Microsoft HEIF and HEVC extensions are only the fallback for variants it cannot read (JPEG-coded items, overlays). Known limit: Apple's separate alpha plane is not applied, so such images decode opaque. AVCI and AVIF thumbnails come from the OS codecs and need the Microsoft Store HEIF and AV1 extensions; without them those types show no thumbnail. JPEG XL, camera RAW, JPEG 2000 and the other pure-Rust formats need nothing extra.
+- HEIC and HEIF prefer WIC with the Microsoft HEIF and HEVC extensions. When WIC cannot decode the image, `open-heic` (pure Rust, HEVC) provides support without Store codecs. The Rust decoder renders Apple portrait-mode cutouts opaque. AVCI and AVIF thumbnails come from the OS codecs and need the Microsoft Store HEIF and AV1 extensions; without them those types show no thumbnail. JPEG XL, camera RAW, JPEG 2000 and the other pure-Rust formats need nothing extra.
 - Video frames need Media Foundation (part of Windows, absent from some "N" editions without the Media Feature Pack); some codecs inside video files need the matching Store extension.
 - `twctl doctor` reports which of these OS codecs are present on the machine.
 

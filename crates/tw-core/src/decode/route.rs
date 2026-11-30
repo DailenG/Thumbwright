@@ -31,8 +31,7 @@ pub enum Decoder {
     Zip = 8,
     /// SVG / SVGZ via resvg.
     Svg = 9,
-    /// Windows Imaging Component (OS codecs, C++): JPEG XR, AVIF, AVCI, RAW extension, and
-    /// the fallback for HEIC/HEIF files `open-heic` cannot decode.
+    /// Windows Imaging Component (OS codecs, C++): JPEG XR, AVIF, AVCI, RAW and HEIC/HEIF.
     Wic = 10,
     /// HEIC/HEIF stills (HEVC) via `open-heic`, pure Rust, no OS codec needed.
     Heif = 11,
@@ -224,10 +223,10 @@ pub fn chain_for_ext(ext: &str) -> &'static [Decoder] {
         return &[Raster, Wic];
     }
     if super::heif::EXTENSIONS.contains(&ext) {
-        // `open-heic` first. The OS codec stays as the fallback for what it cannot decode
-        // (JPEG-coded items, overlays, Store-codec-only variants). A JPEG under a HEIC name
-        // is not a HEIF file: `Raster` takes it in-process, ahead of the worker-hosted WIC.
-        return &[Heif, Raster, Wic];
+        // Raster handles mislabelled JPEGs. Prefer WIC for real HEIF files because
+        // open-heic can return corrupt pixels without an error for some tiled images.
+        // The built-in decoder still handles HEVC photos when WIC cannot decode them.
+        return &[Raster, Wic, Heif];
     }
     if WIC_ONLY.contains(&ext) {
         return &[Wic];
@@ -418,11 +417,11 @@ mod tests {
     }
 
     #[test]
-    fn heif_family_decodes_with_open_heic_before_any_os_codec() {
+    fn heif_family_prefers_wic_to_the_built_in_decoder() {
         for ext in ["heic", "heif", "hif", "heics", "heifs"] {
             assert_eq!(
                 chain_for_ext(ext),
-                &[Decoder::Heif, Decoder::Raster, Decoder::Wic],
+                &[Decoder::Raster, Decoder::Wic, Decoder::Heif],
                 "{ext}"
             );
             assert_eq!(
@@ -440,8 +439,7 @@ mod tests {
         assert_eq!(Decoder::Heif.code(), 11);
     }
 
-    /// A JPEG named `.heic` is not a HEIF file: `Heif` declines, `Raster` decodes it, and
-    /// nothing needs WIC (so no Store codec either).
+    /// Raster handles a mislabelled JPEG before either HEIF decoder runs.
     #[test]
     fn a_jpeg_named_heic_decodes_without_wic() {
         let mut jpeg = Vec::new();
@@ -459,8 +457,7 @@ mod tests {
             Decoder::Heif.run(&jpeg, "heic", 256),
             Err(DecodeError::Unsupported)
         );
-        let chain = &chain_for_ext("heic")[..2];
-        let img = run_chain(chain, &jpeg, "heic", 256).unwrap();
+        let img = run_chain(chain_for_ext("heic"), &jpeg, "heic", 256).unwrap();
         assert_eq!((img.width(), img.height()), (8, 6));
     }
 
@@ -468,7 +465,7 @@ mod tests {
     fn plan_prefers_extension_then_sniffs() {
         assert_eq!(
             plan(Some("heic"), b""),
-            &[Decoder::Heif, Decoder::Raster, Decoder::Wic]
+            &[Decoder::Raster, Decoder::Wic, Decoder::Heif]
         );
         assert_eq!(plan(Some("svg"), b""), &[Decoder::Svg]);
         assert_eq!(plan(None, b"<?xml version='1.0'?><svg>"), &[Decoder::Svg]);

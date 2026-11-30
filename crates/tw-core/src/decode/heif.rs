@@ -5,9 +5,8 @@
 //! worker ([`super::route::Placement::Worker`]) behind the Job Object's memory and CPU
 //! limits and the parent's kill timer.
 //!
-//! What it cannot do falls through to the next tier (WIC with the Store codecs, where
-//! installed): AV1 (AVIF), AVC, JPEG-coded items, overlays, non-4:2:0 chroma. Known limit:
-//! the 4:0:0 alpha planes Apple writes are not applied, so such images decode opaque.
+//! This decoder does not handle AV1 (AVIF), AVC, JPEG-coded items, overlays or
+//! non-4:2:0 chroma. It does not apply Apple's 4:0:0 alpha plane, so such images decode opaque.
 
 use image::{DynamicImage, RgbaImage};
 use open_heic::{Codec, Error, Image, Limits};

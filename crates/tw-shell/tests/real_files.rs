@@ -1,7 +1,7 @@
 //! Real application files (see `crates/tw-core/tests/fixtures/README.md` for how each was
 //! made) decoded through the same `Engine` the shell extension uses, so the decoders that
-//! run out of process do so in the real `tw-worker.exe`: `open-heic` for the HEIC still
-//! (alone and inside a `.livp`), Media Foundation for a BDAV `.m2ts`.
+//! run out of process do so in the real `tw-worker.exe`: WIC or `open-heic` for HEIC,
+//! Media Foundation for a BDAV `.m2ts`.
 #![cfg(windows)]
 
 use std::path::{Path, PathBuf};
@@ -57,12 +57,16 @@ fn assert_primary(got: [u8; 3], high: [bool; 3], what: &str) {
     assert!(ok, "{what}: {got:?}");
 }
 
-/// The HEIC still, decoded in the worker by `open-heic`: no OS codec and no Store extension
-/// is involved, so this must succeed on every machine.
+/// The HEIC still runs in the worker. WIC takes it when the OS codecs are installed,
+/// otherwise the built-in decoder handles it.
 fn heic_still() -> Thumbnail {
     let (t, trace) = traced(fixture("heic/quad.heic"), "quad.heic", "heic", 30).unwrap();
-    assert_eq!(trace.decoder, Decoder::Heif, "{trace}");
-    assert_eq!(trace.attempt, 1, "{trace}");
+    let expected_attempt = match trace.decoder {
+        Decoder::Wic => 2,
+        Decoder::Heif => 3,
+        _ => panic!("unexpected decoder: {trace}"),
+    };
+    assert_eq!(trace.attempt, expected_attempt, "{trace}");
     assert!(
         trace.worker_pid.is_some(),
         "HEIF runs in the worker: {trace}"
@@ -84,8 +88,7 @@ fn heic_still_decodes_through_the_worker() {
     assert_quadrants(&heic_still(), "quad.heic");
 }
 
-/// A JPEG under a `.heic` name is not a HEIF file: `open-heic` declines it, and the
-/// in-process raster tier takes it, still without any OS codec.
+/// The in-process raster tier handles a JPEG under a `.heic` name.
 #[test]
 fn a_jpeg_named_heic_still_decodes() {
     let mut jpeg = std::io::Cursor::new(Vec::new());
@@ -119,18 +122,23 @@ fn local_iphone_files_decode_without_os_codecs() {
     let dir = PathBuf::from(std::env::var("TW_HEIC_LOCAL").expect("TW_HEIC_LOCAL"));
     let read = |name: &str| std::fs::read(dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
 
+    let built_in = |data| {
+        tw_core::worker::run(
+            &worker(),
+            Decoder::Heif,
+            "heic",
+            Arc::new(data),
+            256,
+            30,
+            tw_core::worker::budget(Decoder::Heif),
+        )
+        .unwrap()
+    };
+
     // Embedded thumbnail, upright: the worker's thumbnail is portrait and shows the same
     // picture the same way up as the full image shrunk to the same size.
     let car = read("classic-car.heic");
-    let started = std::time::Instant::now();
-    let (t, trace) = traced(car.clone(), "classic-car.heic", "heic", 30).unwrap();
-    eprintln!(
-        "classic-car.heic: {trace}, {}x{}, {:?}",
-        t.width,
-        t.height,
-        started.elapsed()
-    );
-    assert_eq!(trace.decoder, Decoder::Heif, "{trace}");
+    let t = built_in(car.clone());
     assert!(t.height > t.width, "not portrait: {}x{}", t.width, t.height);
     assert_eq!(t.width.max(t.height), 256);
     let full = to_thumbnail(heif::decode(&car, u32::MAX).unwrap(), 256).unwrap();
@@ -149,8 +157,7 @@ fn local_iphone_files_decode_without_os_codecs() {
 
     // Grid without a thumbnail: the primary image is decoded.
     let chef = read("chef-with-trumpet.heic");
-    let (t, trace) = traced(chef, "chef-with-trumpet.heic", "heic", 30).unwrap();
-    assert_eq!(trace.decoder, Decoder::Heif, "{trace}");
+    let t = built_in(chef);
     assert_eq!(t.width.max(t.height), 256);
 
     // JPEG bytes named .heic: not HEIF, decoded as a raster image.
